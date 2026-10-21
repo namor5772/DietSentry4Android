@@ -131,7 +131,7 @@ struct DailyTotals {
 #define DAILY_CSV_FILE_NAME "EatenDailyAll.csv"
 
 static const long long REFERENCE_TIMESTAMP_SECONDS = 1672491600LL; // as Android
-static const char* const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5";
+static const char* const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
 static const char* const ANTHROPIC_VERSION = "2023-06-01";
 static const int ANTHROPIC_MAX_TOKENS = 16384;
 static const int AI_IMAGE_MAX_DIM = 1568;
@@ -139,6 +139,8 @@ static const char* const WEB_SEARCH_TOOL_TYPE = "web_search_20250305";
 static const int WEB_SEARCH_MAX_USES = 5;
 static const double WEB_SEARCH_COST_PER_REQUEST = 0.01;
 static const double CACHE_WRITE_MULTIPLIER = 1.25;
+// Default cache-read rate as a fraction of the input rate; Fable 5.1 (0.025) and
+// Opus 5.5 (0.05) override it in the pricing table (anthropic.cpp).
 static const double CACHE_READ_MULTIPLIER = 0.1;
 static const char* const LOOKUP_FOOD_TOOL_NAME = "lookup_food";
 static const int LOOKUP_FOOD_MAX_RESULTS = 5;

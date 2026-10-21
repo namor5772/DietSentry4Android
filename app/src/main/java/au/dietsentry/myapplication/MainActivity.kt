@@ -162,13 +162,13 @@ private const val DAILY_CSV_FILE_NAME = "EatenDailyAll.csv"
 // ever sent to api.anthropic.com over HTTPS.
 private const val KEY_ANTHROPIC_API_KEY = "anthropicApiKey"
 private const val KEY_ANTHROPIC_MODEL = "anthropicModel"
-private const val DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5"
+private const val DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
 private const val ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
 private const val ANTHROPIC_VERSION = "2023-06-01"
 // Output-token cap for /v1/messages. Includes both extended-thinking tokens
 // and the visible reply, so it has to be generous enough that long thinking
-// + multi-iteration tool loops + a full NIP JSON all fit. Opus 5 / Sonnet 5
-// allow up to 128K (streaming only); Haiku 4.5 caps at 64K. 16384 is the
+// + multi-iteration tool loops + a full NIP JSON all fit. Fable 5.1 / Opus 5.5 /
+// Sonnet 5.5 / Haiku 5.5 all allow up to 128K (streaming only). 16384 is the
 // sweet spot for our non-streaming workload — Claude only bills tokens used.
 private const val ANTHROPIC_MAX_TOKENS = 16384
 private const val AI_IMAGE_MAX_DIM = 1568
@@ -184,36 +184,69 @@ private const val KEY_AI_USER_PROFILE = "aiUserProfile"
 
 // Models for which Anthropic accepts `thinking: {type: "adaptive", ...}` on /v1/messages.
 // Haiku 4.5 is NOT on this list — sending the thinking field with that model yields HTTP 400.
-// The 4.x entries remain so a previously-saved model selection keeps working.
+// Previous-generation entries remain so a previously-saved model selection keeps working.
 private val EXTENDED_THINKING_MODELS = setOf(
+    "claude-fable-5-1",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
     "claude-opus-5",
     "claude-sonnet-5",
     "claude-opus-4-7",
     "claude-sonnet-4-6"
 )
 
-// Models that run adaptive thinking when the `thinking` field is OMITTED — a change from
-// the 4.x generation, where omitting meant off. For these we send an explicit
-// {type: "disabled"} while the Extended-thinking toggle is off, so the toggle's off
-// position keeps meaning off and cost/latency stay as before.
-private val THINKING_ON_BY_DEFAULT_MODELS = setOf(
-    "claude-opus-5",
-    "claude-sonnet-5"
+// How the Extended-thinking toggle's OFF position is expressed per model. Since the 5.x
+// generation, omitting `thinking` means adaptive-ON, and each model accepts a different
+// (or no) way of turning it off:
+//   DISABLED      — send {type: "disabled"}        (Opus 5, Sonnet 5, Haiku 5.5 — the latter
+//                   only at effort high or below, which the default `medium` satisfies)
+//   BETWEEN_TOOLS — send {type: "between_tools"}   (Sonnet 5.5 only; "disabled" is HTTP 400)
+//   LOW_EFFORT    — thinking cannot be switched off; omit `thinking` and send
+//                   output_config.effort = "low", the lowest setting (Fable 5.1, Opus 5.5)
+//   OMIT          — omit `thinking`; the model does not think unless asked (4.x, Haiku 4.5)
+private enum class ThinkingOff { DISABLED, BETWEEN_TOOLS, LOW_EFFORT, OMIT }
+
+private val THINKING_OFF_MODE = mapOf(
+    "claude-fable-5-1" to ThinkingOff.LOW_EFFORT,
+    "claude-opus-5-5" to ThinkingOff.LOW_EFFORT,
+    "claude-sonnet-5-5" to ThinkingOff.BETWEEN_TOOLS,
+    "claude-haiku-5-5" to ThinkingOff.DISABLED,
+    "claude-opus-5" to ThinkingOff.DISABLED,
+    "claude-sonnet-5" to ThinkingOff.DISABLED
 )
+
+private fun thinkingOffMode(model: String): ThinkingOff =
+    THINKING_OFF_MODE[model] ?: ThinkingOff.OMIT
 private const val WEB_SEARCH_COST_PER_REQUEST = 0.01
 private const val CACHE_WRITE_MULTIPLIER = 1.25
+// Default cache-read rate as a fraction of the input rate. Fable 5.1 (0.025) and
+// Opus 5.5 (0.05) read cheaper — see AiPricing.cacheReadMultiplier.
 private const val CACHE_READ_MULTIPLIER = 0.1
 private const val LOOKUP_FOOD_TOOL_NAME = "lookup_food"
 private const val LOOKUP_FOOD_MAX_RESULTS = 5
 private const val MAX_TOOL_ITERATIONS = 12
 
-private data class AiPricing(val inputPerMillion: Double, val outputPerMillion: Double)
+// List prices in USD per million tokens (Anthropic first-party API). Cache writes are
+// 1.25x the input rate on every model; cache reads vary per model since the 5.5 generation.
+private data class AiPricing(
+    val inputPerMillion: Double,
+    val outputPerMillion: Double,
+    val cacheReadMultiplier: Double = CACHE_READ_MULTIPLIER
+)
 
 private val ANTHROPIC_PRICING = mapOf(
+    "claude-fable-5-1" to AiPricing(10.0, 50.0, cacheReadMultiplier = 0.025),
+    "claude-opus-5-5" to AiPricing(4.0, 20.0, cacheReadMultiplier = 0.05),
+    "claude-sonnet-5-5" to AiPricing(2.0, 10.0),
+    // Haiku 5.5 has a second rate card ($0.50 / $2.50) for prompts over 100K tokens.
+    // This app's prompts (system prompt + a few downsized images + a short chat) stay
+    // far below that, so the base card is used.
+    "claude-haiku-5-5" to AiPricing(0.10, 0.50),
+    // Previous generations — kept so previously-saved selections still get cost estimates.
     "claude-opus-5" to AiPricing(5.0, 25.0),
-    "claude-sonnet-5" to AiPricing(3.0, 15.0),
+    "claude-sonnet-5" to AiPricing(2.0, 10.0),
     "claude-haiku-4-5-20251001" to AiPricing(1.0, 5.0),
-    // Previous generation — kept so previously-saved selections still get cost estimates.
     "claude-opus-4-7" to AiPricing(5.0, 25.0),
     "claude-sonnet-4-6" to AiPricing(3.0, 15.0)
 )
@@ -464,9 +497,9 @@ When the **Daily totals** checkbox is ticked, tapping any day's totals card slid
 - **Edit my profile** — opens a free-text editor (the **Custom Instructions** field) for a small persistent paragraph that describes you (e.g. "age 67 male, weight 89kg, dietary goals: low sodium"). The text is sent alongside each daily totals query so Claude can tailor its assessment. Empty profile is fine — Claude will give general adult Australian guidance. The text persists across app launches.
 
 **Settings used by this flow:**
-- **API key** and **model** are read from the AI Settings dialog on the **Add Food using AI** screen — switching from Sonnet 4.6 to Haiku 4.5 over there changes the next Explain call too.
+- **API key** and **model** are read from the AI Settings dialog on the **Add Food using AI** screen — switching from Sonnet 5.5 to Haiku 5.5 over there changes the next Explain call too.
 - **User profile** persists in SharedPreferences under `KEY_AI_USER_PROFILE`.
-- **Web search** and **Extended thinking** toggles are *not* honoured by this flow — they're hardcoded off so each Explain call has a predictable cost (~\$0.01 on Sonnet 4.6, ~\$0.003 on Haiku 4.5). Those toggles still apply to the AI chat screen.
+- **Web search** and **Extended thinking** toggles are *not* honoured by this flow — they're hardcoded off so each Explain call has a predictable cost (~\$0.01 on Sonnet 5.5, well under \$0.001 on Haiku 5.5). Those toggles still apply to the AI chat screen.
 - **System prompt** is always `EXPLAINsysprompt.txt` (different from the AI chat's NIP/Recipe/General prompts) — the NIP-mode toggle in AI Settings has no effect here.
 
 The system prompt is bundled at `app/src/main/assets/EXPLAINsysprompt.txt` and instructs Claude to use NHMRC NRVs, Australian English, and to flag nutrients that are notably under- or over-consumed (e.g. saturated fat above ~22 g, sodium above ~2300 mg, alcohol present in non-trivial amounts).
@@ -3785,7 +3818,7 @@ private fun computeAiCostUsd(usage: AiUsage, model: String): Double {
     val inputCost = usage.inputTokens * pricing.inputPerMillion / million
     val outputCost = usage.outputTokens * pricing.outputPerMillion / million
     val cacheCreationCost = usage.cacheCreationTokens * pricing.inputPerMillion * CACHE_WRITE_MULTIPLIER / million
-    val cacheReadCost = usage.cacheReadTokens * pricing.inputPerMillion * CACHE_READ_MULTIPLIER / million
+    val cacheReadCost = usage.cacheReadTokens * pricing.inputPerMillion * pricing.cacheReadMultiplier / million
     val webSearchCost = usage.webSearchRequests * WEB_SEARCH_COST_PER_REQUEST
     return inputCost + outputCost + cacheCreationCost + cacheReadCost + webSearchCost
 }
@@ -4079,10 +4112,18 @@ private fun buildAnthropicRequestJson(
                 .put("type", "adaptive")
                 .put("display", "summarized")
         )
-    } else if (model in THINKING_ON_BY_DEFAULT_MODELS) {
-        // Omitting `thinking` means adaptive-ON for these models, so the toggle's
-        // off position needs an explicit disable.
-        root.put("thinking", org.json.JSONObject().put("type", "disabled"))
+    } else {
+        // Omitting `thinking` means adaptive-ON on the 5.x models, so the toggle's
+        // off position needs the per-model off switch (see ThinkingOff).
+        when (thinkingOffMode(model)) {
+            ThinkingOff.DISABLED ->
+                root.put("thinking", org.json.JSONObject().put("type", "disabled"))
+            ThinkingOff.BETWEEN_TOOLS ->
+                root.put("thinking", org.json.JSONObject().put("type", "between_tools"))
+            ThinkingOff.LOW_EFFORT ->
+                root.put("output_config", org.json.JSONObject().put("effort", "low"))
+            ThinkingOff.OMIT -> Unit
+        }
     }
     if (nipMode) {
         root.put("system", primaryPrompt)
@@ -4206,6 +4247,21 @@ private suspend fun callAnthropicApi(
             lastTextOutput = sb.toString()
 
             val stopReason = json.optString("stop_reason")
+            if (stopReason == "refusal") {
+                // 5.x models can decline a request with HTTP 200, an empty (or partial)
+                // content array and a stop_details block — surface that instead of
+                // showing a blank reply.
+                val details = json.optJSONObject("stop_details")
+                val category = details?.optString("category", "")?.takeIf { it.isNotBlank() }
+                val explanation = details?.optString("explanation", "")?.takeIf { it.isNotBlank() }
+                val reason = buildString {
+                    append("Claude declined this request")
+                    if (category != null) append(" (category: $category)")
+                    append(".")
+                    if (explanation != null) append(" $explanation")
+                }
+                return@withContext Result.failure(Exception(reason))
+            }
             if (stopReason == "tool_use" && toolUseBlocks.isNotEmpty() && dbHelper != null) {
                 workingMessages.put(
                     org.json.JSONObject()
@@ -4364,9 +4420,10 @@ private fun AiSettingsDialog(
     var extendedThinking by rememberSaveable { mutableStateOf(initialExtendedThinking) }
     var keyVisible by rememberSaveable { mutableStateOf(false) }
     val knownModels = listOf(
-        "claude-opus-5" to "Opus 5 — highest quality",
-        "claude-sonnet-5" to "Sonnet 5 — balanced (default)",
-        "claude-haiku-4-5-20251001" to "Haiku 4.5 — fastest / cheapest"
+        "claude-fable-5-1" to "Fable 5.1 — most capable",
+        "claude-opus-5-5" to "Opus 5.5 — highest quality",
+        "claude-sonnet-5-5" to "Sonnet 5.5 — balanced (default)",
+        "claude-haiku-5-5" to "Haiku 5.5 — fastest / cheapest"
     )
 
     AlertDialog(
@@ -4475,9 +4532,14 @@ private fun AiSettingsDialog(
                         Text("Extended thinking (adaptive)", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = if (thinkingSupported) {
-                                "Lets Claude reason internally before replying — the model decides when it's worthwhile. Thinking tokens are billed at the output rate, adding ~\$0.001–\$0.03 per harder turn (e.g. recipe nutrient calculations). No effect on simple lookups."
+                                "Lets Claude reason internally before replying — the model decides when it's worthwhile. Thinking tokens are billed at the output rate, adding ~\$0.001–\$0.03 per harder turn (e.g. recipe nutrient calculations). No effect on simple lookups." +
+                                    when (thinkingOffMode(modelText)) {
+                                        ThinkingOff.LOW_EFFORT -> " Off: this model can't switch thinking off entirely, so the app asks for its lowest effort setting instead."
+                                        ThinkingOff.BETWEEN_TOOLS -> " Off: no extended thinking; Claude only jots brief notes between tool calls."
+                                        ThinkingOff.DISABLED, ThinkingOff.OMIT -> " Off: no thinking."
+                                    }
                             } else {
-                                "Not supported on Haiku 4.5. Switch to Sonnet 4.6 or Opus 4.7 above to enable extended thinking. Your preference is preserved and will re-apply if you go back to a supported model."
+                                "Not supported on Haiku 4.5. Pick one of the models above to enable extended thinking. Your preference is preserved and will re-apply if you go back to a supported model."
                             },
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -4568,11 +4630,11 @@ fun AddFoodByAiScreen(navController: NavController) {
   - **NIP mode ON, no "recipe":** the bundled NIP system prompt (`NIPsysprompt.txt`) is sent as system context. Claude calls a `lookup_food` tool that queries the live Foods table SQLite database for nutrient values on demand (no big knowledge-base attachment). Every reply is a Diet Sentry compatible JSON object inside a ```json``` code block and is **auto-pumped into the Json screen** so you can hit Confirm to add the food.
   - **NIP mode ON, "recipe" in message:** Claude switches to the recipe prompt (`RECIPEsysprompt.txt`). The same `lookup_food` tool runs in *recipe mode* — pre-filtering out liquids and AI/user-added records (FoodDescriptions ending in `mL`, `mL#`, or `#`) so only solid, non-user-added foods can be picked as ingredients. The reply is a recipe JSON (`type: "recipe"`, `ingredients[]`) and auto-pumps into the Json screen too — Confirm there creates the recipe (a Foods row plus linked Recipe rows), then lands on the Foods Table with the new recipe highlighted.
   - **NIP mode OFF:** Claude is a general-purpose assistant introduced as **"Davey Diet"** by the bundled `GenericSysprompt.txt`. The word "recipe" in your message has no special effect (the recipe workflow is gated behind NIP mode). Replies stay in this chat; nothing is auto-pumped.
-- **Setup:** Tap the **gear** icon, paste your Anthropic API key (from `console.anthropic.com`), pick a model (Opus 4.7 / Sonnet 4.6 / Haiku 4.5), choose your toggles, and **Save**. The key is stored only on this device. All five settings (key, model, Web search, NIP mode, Extended thinking) persist across launches.
+- **Setup:** Tap the **gear** icon, paste your Anthropic API key (from `console.anthropic.com`), pick a model (Fable 5.1 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5), choose your toggles, and **Save**. The key is stored only on this device. All five settings (key, model, Web search, NIP mode, Extended thinking) persist across launches.
 - **Asking:** Type a food description (e.g. "Mainland Lite cheddar 250 g block") and tap **Send** (➤). In NIP mode Claude follows FSANZ Standard 1.2.8 / Schedules 11–12 rounding and returns per-100 g (solid) or per-100 mL (liquid) values. AI-sourced rows are tagged in the FoodDescription: `(AI) #` (solid), `(AI) mL#` (liquid), or ` (AI) {recipe=Xg}` (recipe). The `(AI)` substring makes AI-sourced rows easy to filter on in the Foods Table. Claude is also instructed to format the descriptive part as `Category1, Category2, Category3, OtherDescription - Brand, Company` (e.g. "Cheese, cheddar, lite, block - Mainland") for consistent sorting and searching — you can hand-edit this in the Json screen before Confirm if you want a different shape.
 - **Attaching images:** Tap **+** at the left of the input to attach photos of food labels or on-pack NIPs. The picker is multi-select — long-press, then **Done**. Large photos are downsized before sending.
 - **Web search** (toggle in settings): Claude looks up the manufacturer or retailer's official product page first and copies on-pack values verbatim. AFCD/NUTTAB and the `lookup_food` tool are used as fallbacks. ~\$0.01 per search, capped at $WEB_SEARCH_MAX_USES per turn.
-- **Extended thinking** (toggle in settings): gives Claude an adaptive thinking budget for harder reasoning tasks. Effective on Opus 4.7 / Sonnet 4.6 — the toggle is automatically disabled when Haiku 4.5 is selected, since it doesn't support thinking.
+- **Extended thinking** (toggle in settings): lets Claude reason adaptively before replying, on all four models. What *off* means depends on the model: no thinking on Haiku 5.5, only brief between-tool notes on Sonnet 5.5, and the lowest effort setting on Fable 5.1 / Opus 5.5 (those two can't switch thinking off entirely).
 - **Live tool-call indicator:** while a query is processing, the loading row stacks lines like "Looking up '<query>' in the Foods table…" (each `lookup_food` call) and "Searched the web: '<query>'" (each web search) so you can see what Claude is doing.
 - **Markdown rendering** in chat: assistant replies are rendered through the same commonmark pipeline as the in-app help — so headers, bullets, bold text, and `code blocks` look the way Claude intended. The **Copy** button still copies the raw markdown source, which is convenient if you want to paste it elsewhere.
 - **Cost transparency:** the small status row at the top of this screen shows the cumulative session cost (e.g. "Session cost: \$0.0143 (3 turns)"). Per-call cost is also appended to each reply's JSON `notes` field, so it rides through to the Foods table when you Confirm.

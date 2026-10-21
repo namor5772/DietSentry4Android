@@ -64,8 +64,9 @@ needed). Subsequent builds only recompile `src\`.
 
 Preference keys, session-scoped state (recipe search queries, filter date), the
 `EatenTs` minute counter, CSV column order, AI request JSON (prompt caching
-breakpoints, `web_search_20250305`, adaptive thinking), pricing table and cost
-formulas all match the Kotlin source.
+breakpoints, `web_search_20250305`, adaptive thinking and the per-model thinking-off
+switch — `disabled` / `between_tools` / `output_config.effort: low`), pricing table
+(per-model cache-read rates) and cost formulas all match the Kotlin source.
 
 ## Implementation notes
 

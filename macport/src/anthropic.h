@@ -57,6 +57,9 @@ struct AiJob {
 double computeAiCostUsd(const AiUsage& usage, const std::string& model);
 std::string injectCostIntoJsonNotes(const std::string& reply, double costUsd);
 bool modelSupportsThinking(const std::string& model);
+// How the Extended-thinking toggle's OFF position is sent for a model (see anthropic.cpp).
+enum class ThinkingOff { Disabled, BetweenTools, LowEffort, Omit };
+ThinkingOff thinkingOffMode(const std::string& model);
 std::string buildGeneralSystemPrompt(const App& app, bool enableWebSearch);
 std::string formatDailyTotalsForAi(const DailyTotals& totals, const WeightEntry* weightEntry,
                                    const std::string& userProfile);

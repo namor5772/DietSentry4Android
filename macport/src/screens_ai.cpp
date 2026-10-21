@@ -494,9 +494,10 @@ struct AddFoodByAiScreen : Screen {
             ImGui::PopFont();
             struct ModelOpt { const char* id; const char* label; };
             static const ModelOpt knownModels[] = {
-                {"claude-opus-5", u8"Opus 5 — highest quality"},
-                {"claude-sonnet-5", u8"Sonnet 5 — balanced (default)"},
-                {"claude-haiku-4-5-20251001", u8"Haiku 4.5 — fastest / cheapest"},
+                {"claude-fable-5-1", u8"Fable 5.1 — most capable"},
+                {"claude-opus-5-5", u8"Opus 5.5 — highest quality"},
+                {"claude-sonnet-5-5", u8"Sonnet 5.5 — balanced (default)"},
+                {"claude-haiku-5-5", u8"Haiku 5.5 — fastest / cheapest"},
             };
             for (const auto& m : knownModels) {
                 if (ui::radioM(m.label, draftModel == m.id)) draftModel = m.id;
@@ -550,13 +551,28 @@ struct AddFoodByAiScreen : Screen {
             ImGui::TextUnformatted("Extended thinking (adaptive)");
             ImGui::PushFont(app.fontRegular, ui::fsBodySmall());
             ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::COL_ON_SURFACE_VARIANT), "%s",
+            const char* thinkingOffText = "";
+            switch (thinkingOffMode(draftModel)) {
+                case ThinkingOff::LowEffort:
+                    thinkingOffText = " Off: this model can't switch thinking off entirely, so the app asks for "
+                                      "its lowest effort setting instead.";
+                    break;
+                case ThinkingOff::BetweenTools:
+                    thinkingOffText = " Off: no extended thinking; Claude only jots brief notes between tool calls.";
+                    break;
+                case ThinkingOff::Disabled:
+                case ThinkingOff::Omit:
+                    thinkingOffText = " Off: no thinking.";
+                    break;
+            }
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ui::COL_ON_SURFACE_VARIANT), "%s%s",
                 thinkingSupported
                 ? "Lets Claude reason internally before replying - the model decides when it's worthwhile. "
                   "Thinking tokens are billed at the output rate, adding ~$0.001-$0.03 per harder turn "
                   "(e.g. recipe nutrient calculations). No effect on simple lookups."
-                : "Not supported on Haiku 4.5. Switch to Sonnet 4.6 or Opus 4.7 above to enable extended "
-                  "thinking. Your preference is preserved and will re-apply if you go back to a supported model.");
+                : "Not supported on Haiku 4.5. Pick one of the models above to enable extended "
+                  "thinking. Your preference is preserved and will re-apply if you go back to a supported model.",
+                thinkingSupported ? thinkingOffText : "");
             ImGui::PopTextWrapPos();
             ImGui::PopFont();
             ImGui::EndGroup();

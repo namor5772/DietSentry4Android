@@ -9,27 +9,52 @@
 
 using json = nlohmann::ordered_json;
 
-struct AiPricing { double inputPerMillion; double outputPerMillion; };
+// List prices in USD per million tokens (Anthropic first-party API). Cache writes are
+// 1.25x the input rate on every model; cache reads vary per model since the 5.5 generation
+// (cacheReadMultiplier = cache-read rate as a fraction of the input rate).
+struct AiPricing { double inputPerMillion; double outputPerMillion; double cacheReadMultiplier; };
 
 static const std::pair<const char*, AiPricing> ANTHROPIC_PRICING[] = {
-    {"claude-opus-5", {5.0, 25.0}},
-    {"claude-sonnet-5", {3.0, 15.0}},
-    {"claude-haiku-4-5-20251001", {1.0, 5.0}},
-    // Previous generation — kept so previously-saved selections still get cost estimates.
-    {"claude-opus-4-7", {5.0, 25.0}},
-    {"claude-sonnet-4-6", {3.0, 15.0}},
+    {"claude-fable-5-1", {10.0, 50.0, 0.025}},
+    {"claude-opus-5-5", {4.0, 20.0, 0.05}},
+    {"claude-sonnet-5-5", {2.0, 10.0, CACHE_READ_MULTIPLIER}},
+    // Haiku 5.5 has a second rate card ($0.50 / $2.50) for prompts over 100K tokens.
+    // This app's prompts (system prompt + a few downsized images + a short chat) stay
+    // far below that, so the base card is used.
+    {"claude-haiku-5-5", {0.10, 0.50, CACHE_READ_MULTIPLIER}},
+    // Previous generations — kept so previously-saved selections still get cost estimates.
+    {"claude-opus-5", {5.0, 25.0, CACHE_READ_MULTIPLIER}},
+    {"claude-sonnet-5", {2.0, 10.0, CACHE_READ_MULTIPLIER}},
+    {"claude-haiku-4-5-20251001", {1.0, 5.0, CACHE_READ_MULTIPLIER}},
+    {"claude-opus-4-7", {5.0, 25.0, CACHE_READ_MULTIPLIER}},
+    {"claude-sonnet-4-6", {3.0, 15.0, CACHE_READ_MULTIPLIER}},
 };
 
+// Models for which Anthropic accepts `thinking: {type: "adaptive", ...}` on /v1/messages.
+// Haiku 4.5 is NOT on this list — sending the thinking field with that model yields HTTP 400.
+// Previous-generation entries remain so a previously-saved model selection keeps working.
 bool modelSupportsThinking(const std::string& model) {
-    return model == "claude-opus-5" || model == "claude-sonnet-5" ||
+    return model == "claude-fable-5-1" || model == "claude-opus-5-5" ||
+           model == "claude-sonnet-5-5" || model == "claude-haiku-5-5" ||
+           model == "claude-opus-5" || model == "claude-sonnet-5" ||
            model == "claude-opus-4-7" || model == "claude-sonnet-4-6";
 }
 
-// Models that run adaptive thinking when the `thinking` field is OMITTED — a change
-// from the 4.x generation, where omitting meant off. For these the request builder
-// sends an explicit {type: "disabled"} while the Extended-thinking toggle is off.
-static bool modelThinksByDefault(const std::string& model) {
-    return model == "claude-opus-5" || model == "claude-sonnet-5";
+// How the Extended-thinking toggle's OFF position is expressed per model. Since the 5.x
+// generation, omitting `thinking` means adaptive-ON, and each model accepts a different
+// (or no) way of turning it off:
+//   Disabled     — send {type: "disabled"}        (Opus 5, Sonnet 5, Haiku 5.5 — the latter
+//                  only at effort high or below, which the default `medium` satisfies)
+//   BetweenTools — send {type: "between_tools"}   (Sonnet 5.5 only; "disabled" is HTTP 400)
+//   LowEffort    — thinking cannot be switched off; omit `thinking` and send
+//                  output_config.effort = "low", the lowest setting (Fable 5.1, Opus 5.5)
+//   Omit         — omit `thinking`; the model does not think unless asked (4.x, Haiku 4.5)
+ThinkingOff thinkingOffMode(const std::string& model) {
+    if (model == "claude-fable-5-1" || model == "claude-opus-5-5") return ThinkingOff::LowEffort;
+    if (model == "claude-sonnet-5-5") return ThinkingOff::BetweenTools;
+    if (model == "claude-haiku-5-5" || model == "claude-opus-5" || model == "claude-sonnet-5")
+        return ThinkingOff::Disabled;
+    return ThinkingOff::Omit;
 }
 
 double computeAiCostUsd(const AiUsage& usage, const std::string& model) {
@@ -41,7 +66,7 @@ double computeAiCostUsd(const AiUsage& usage, const std::string& model) {
     double inputCost = usage.inputTokens * pricing->inputPerMillion / M;
     double outputCost = usage.outputTokens * pricing->outputPerMillion / M;
     double cacheCreationCost = usage.cacheCreationTokens * pricing->inputPerMillion * CACHE_WRITE_MULTIPLIER / M;
-    double cacheReadCost = usage.cacheReadTokens * pricing->inputPerMillion * CACHE_READ_MULTIPLIER / M;
+    double cacheReadCost = usage.cacheReadTokens * pricing->inputPerMillion * pricing->cacheReadMultiplier / M;
     double webSearchCost = usage.webSearchRequests * WEB_SEARCH_COST_PER_REQUEST;
     return inputCost + outputCost + cacheCreationCost + cacheReadCost + webSearchCost;
 }
@@ -250,10 +275,15 @@ static std::string buildAnthropicRequestJson(const AiRequest& req, const json& m
         thinking["type"] = "adaptive";
         thinking["display"] = "summarized";
         root["thinking"] = thinking;
-    } else if (modelThinksByDefault(req.model)) {
-        // Omitting `thinking` means adaptive-ON for these models, so the toggle's
-        // off position needs an explicit disable.
-        root["thinking"] = {{"type", "disabled"}};
+    } else {
+        // Omitting `thinking` means adaptive-ON on the 5.x models, so the toggle's
+        // off position needs the per-model off switch (see ThinkingOff).
+        switch (thinkingOffMode(req.model)) {
+            case ThinkingOff::Disabled:     root["thinking"] = {{"type", "disabled"}}; break;
+            case ThinkingOff::BetweenTools: root["thinking"] = {{"type", "between_tools"}}; break;
+            case ThinkingOff::LowEffort:    root["output_config"] = {{"effort", "low"}}; break;
+            case ThinkingOff::Omit:         break;
+        }
     }
     root["system"] = req.nipMode ? req.primaryPrompt : req.generalSystemPrompt;
     json tools = json::array();
@@ -431,6 +461,25 @@ static void runJob(std::shared_ptr<AiJob> job, AiRequest req) {
             lastTextOutput = sb;
 
             std::string stopReason = j.value("stop_reason", "");
+            if (stopReason == "refusal") {
+                // 5.x models can decline a request with HTTP 200, an empty (or partial)
+                // content array and a stop_details block — surface that instead of
+                // showing a blank reply.
+                std::string reason = "Claude declined this request";
+                std::string category, explanation;
+                if (j.contains("stop_details") && j["stop_details"].is_object()) {
+                    const json& d = j["stop_details"];
+                    if (d.contains("category") && d["category"].is_string())
+                        category = d["category"].get<std::string>();
+                    if (d.contains("explanation") && d["explanation"].is_string())
+                        explanation = d["explanation"].get<std::string>();
+                }
+                if (!category.empty()) reason += " (category: " + category + ")";
+                reason += ".";
+                if (!explanation.empty()) reason += " " + explanation;
+                fail(reason);
+                return;
+            }
             if (stopReason == "tool_use" && !toolUseBlocks.empty() && req.db != nullptr) {
                 json assistantMsg;
                 assistantMsg["role"] = "assistant";

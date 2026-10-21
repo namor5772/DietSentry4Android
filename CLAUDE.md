@@ -59,7 +59,7 @@ These conventions are load-bearing throughout the codebase (search, display, rec
 ## AI integration (Add Food using AI screen)
 
 - **API client**: a single `suspend fun callAnthropicApi` in `MainActivity.kt` POSTs to `https://api.anthropic.com/v1/messages` via `HttpURLConnection`. JSON via `org.json`. No new third-party libraries.
-- **Persistence**: API key, selected model, web-search toggle, and NIP-mode toggle live in `SharedPreferences` (`PREFS_NAME`) under keys `KEY_ANTHROPIC_API_KEY`, `KEY_ANTHROPIC_MODEL`, `KEY_AI_WEB_SEARCH`, `KEY_AI_USE_NIP_PROMPT`. Default model is `claude-sonnet-5`; the pickable models are `claude-opus-5`, `claude-sonnet-5`, and `claude-haiku-4-5-20251001`. On Opus 5 / Sonnet 5 the API runs adaptive thinking when the `thinking` field is omitted, so the request builder sends `thinking: {type: "disabled"}` when the extended-thinking toggle is off.
+- **Persistence**: API key, selected model, web-search toggle, and NIP-mode toggle live in `SharedPreferences` (`PREFS_NAME`) under keys `KEY_ANTHROPIC_API_KEY`, `KEY_ANTHROPIC_MODEL`, `KEY_AI_WEB_SEARCH`, `KEY_AI_USE_NIP_PROMPT`. Default model is `claude-sonnet-5-5`; the pickable models are `claude-fable-5-1`, `claude-opus-5-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5` (previous IDs stay in the pricing/thinking tables so a saved selection keeps working). All 5.x models run adaptive thinking when the `thinking` field is omitted, and each accepts a different off switch, so the request builder maps the extended-thinking toggle's off position per model via `ThinkingOff`: `{type: "disabled"}` (Haiku 5.5, Opus 5, Sonnet 5), `{type: "between_tools"}` (Sonnet 5.5 — `disabled` is a 400 there), or `thinking` omitted plus `output_config: {effort: "low"}` (Fable 5.1, Opus 5.5 — thinking cannot be disabled; any explicit `disabled` is a 400). Toggle on sends `{type: "adaptive", display: "summarized"}` on every supported model. A `stop_reason` of `refusal` (HTTP 200, empty content, `stop_details`) is surfaced as an error with the API's explanation rather than a blank reply. Both desktop ports mirror this (`anthropic.cpp` `thinkingOffMode`, `AiPricing::cacheReadMultiplier`).
 - **System prompts** are picked at request-build time:
   - **NIP mode ON** (default): single `system` string from `NIPsysprompt.txt`. Claude calls the `lookup_food` tool when it needs a specific food's nutrients; no CSV attachment.
   - **NIP mode OFF**: a single short general-assistant string built by `buildGeneralSystemPrompt(enableWebSearch)`. No knowledge base, no caching.
@@ -67,7 +67,7 @@ These conventions are load-bearing throughout the codebase (search, display, rec
 - **Auto-pump to Json screen**: when NIP mode is on and a reply contains both `{` and `}`, the reply is stashed in the top-level `sessionPrefilledJson` var and the AI screen calls `navController.navigate("addFoodByJson")`. `AddFoodByJsonScreen` consumes the var inside its `rememberSaveable` initializer. On Confirm, the screen calls `popBackStack("foodSearch", inclusive = false)` so both manual and AI entry paths land on the Foods Table with the new food highlighted.
 - **Image attachments**: `ActivityResultContracts.PickMultipleVisualMedia()` for the picker; `loadImageForAi` downsizes via `inSampleSize` to ≤1568 px before JPEG-encoding and base64-stuffing into the request.
 - **Diagnostics**: `Log.d("AnthropicRequest", body)` and `Log.d("AnthropicResponse", text)` are emitted on every call. Useful with `adb logcat -s AnthropicRequest:D AnthropicResponse:D`. These should be stripped before any release build (they leak request bodies, including message text and image payloads, to logcat).
-- **Cost note**: per-turn input cost scales with conversation messages and any `lookup_food` tool-call rounds. Plus ~$0.01 per web search tool invocation.
+- **Cost note**: per-turn input cost scales with conversation messages and any `lookup_food` tool-call rounds. Plus ~$0.01 per web search tool invocation. `AiPricing` carries list prices per model and a per-model cache-read multiplier (Fable 5.1 reads cache at 2.5% of input, Opus 5.5 at 5%, everything else at 10%); cache writes are 1.25x input on every model. Haiku 5.5's 5x dearer rate card for prompts over 100K tokens is deliberately ignored — this app's prompts never approach that.
 
 ## Coding guidelines
 
@@ -86,7 +86,7 @@ These conventions are load-bearing throughout the codebase (search, display, rec
 
 ## Tech stack versions
 
-- Gradle 9.6.1, AGP 9.3.1, Kotlin 2.3.10
+- Gradle 9.6.1, AGP 9.3.3, Kotlin 2.3.10
 - compileSdk/minSdk/targetSdk: 36, JVM target: 11
 - Compose BOM 2026.01.01, Navigation Compose 2.9.7, Material 3
 - commonmark 0.27.1 (markdown rendering with autolink, GFM tables, strikethrough, task lists)
