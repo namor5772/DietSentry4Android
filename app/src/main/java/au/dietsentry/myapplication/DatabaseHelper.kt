@@ -374,6 +374,26 @@ class DatabaseHelper private constructor(context: Context, private val databaseN
         }
     }
 
+    // Inserts a duplicate of an existing Eaten row (same description, amount and
+    // nutrient totals) stamped with dateTime — the Eaten Table's "Copy" button.
+    fun copyEatenFood(eatenFood: EatenFood, dateTime: Long): Boolean {
+        return try {
+            val values = ContentValues().apply {
+                val date = Date(dateTime)
+                put("DateEaten", SimpleDateFormat("d-MMM-yy", Locale.getDefault()).format(date))
+                put("TimeEaten", SimpleDateFormat("HH:mm", Locale.getDefault()).format(date))
+                put("EatenTs", calculateEatenTimestampMinutes(dateTime))
+                put("AmountEaten", eatenFood.amountEaten)
+                put("FoodDescription", eatenFood.foodDescription)
+                putScaledEatenNutrients(eatenFood, 1.0)
+            }
+            db.insert("Eaten", null, values) != -1L
+        } catch (e: Exception) {
+            Log.e("DatabaseHelper", "Error copying eaten food", e)
+            false
+        }
+    }
+
     fun deleteFood(foodId: Int): Boolean {
         return try {
             db.delete("Foods", "FoodId = ?", arrayOf(foodId.toString())) > 0

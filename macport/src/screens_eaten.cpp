@@ -377,7 +377,7 @@ struct EatenLogScreen : Screen {
         ImGui::PopFont();
         ImGui::Dummy(ImVec2(0, ui::dp(6)));
         float bw = ui::dp(110);
-        float gap = (innerW - 2 * bw) / 3;
+        float gap = (innerW - 3 * bw) / 4;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + gap);
         if (ui::primaryButton("Edit", ImVec2(bw, 0))) {
             long long initial = parseDMMMYYHHMM(ef.dateEaten, ef.timeEaten).value_or(nowMillis());
@@ -386,7 +386,23 @@ struct EatenLogScreen : Screen {
             editDialog.openFor(amt, initial);
         }
         ImGui::SameLine(0, gap);
+        bool copied = false;
+        if (ui::primaryButton("Copy", ImVec2(bw, 0))) {
+            // Re-log the selected entry with the time stamp being now.
+            if (app.db.copyEatenFood(ef, nowMillis())) {
+                eatenFoods = app.db.readEatenFoods();
+                app.toast("Copied with time stamp now");
+            } else {
+                app.toast("Copy failed");
+            }
+            copied = true;
+        }
+        ImGui::SameLine(0, gap);
         if (ui::primaryButton("Delete", ImVec2(bw, 0))) showDeleteEatenDialog = true;
+        if (copied) {
+            selectedEatenFood.reset();
+            rebuild();
+        }
         ImGui::EndGroup();
     }
 

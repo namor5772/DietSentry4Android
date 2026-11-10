@@ -287,6 +287,26 @@ bool Db::updateEatenFood(const EatenFood& eatenFood, double newAmount, long long
     return ok;
 }
 
+// Inserts a duplicate of an existing Eaten row (same description, amount and
+// nutrient totals) stamped with dateTimeMillis — the Eaten Table's "Copy" button.
+bool Db::copyEatenFood(const EatenFood& eatenFood, long long dateTimeMillis) {
+    std::vector<std::string> cols = {"DateEaten", "TimeEaten", "EatenTs", "AmountEaten", "FoodDescription"};
+    for (int i = 0; i < NUTRIENT_COUNT; i++) cols.push_back(NUTRIENT_COLUMNS[i]);
+    std::string sql = buildInsertSql("Eaten", cols);
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(handle, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) return false;
+    Binder b{stmt};
+    b.text(formatDMMMYY(dateTimeMillis));
+    b.text(formatHHMM(dateTimeMillis));
+    b.integer(calculateEatenTimestampMinutes(dateTimeMillis));
+    b.real(eatenFood.amountEaten);
+    b.text(eatenFood.foodDescription);
+    for (int i = 0; i < NUTRIENT_COUNT; i++) b.real(roundTo2dp(eatenFood.n[i]));
+    bool ok = sqlite3_step(stmt) == SQLITE_DONE;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
 bool Db::deleteEatenFood(int eatenId) {
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(handle, "DELETE FROM Eaten WHERE EatenId = ?", -1, &stmt, nullptr) != SQLITE_OK)

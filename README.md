@@ -24,7 +24,7 @@ The Android app uses a bundled SQLite `foods.db` on first run, then reads/writes
   - View eaten logs in `Min`, `NIP`, `All`.
   - Toggle `Daily totals` to aggregate by date.
   - Toggle `Filter by date` and choose a date from the date picker.
-  - Edit/delete individual log entries when daily totals are off.
+  - Edit/copy/delete individual log entries when daily totals are off. The selection panel has three buttons, `Edit`, `Copy`, `Delete`. `Copy` immediately re-logs the selected entry (same food, amount and nutrients) with the time stamp being now, for quickly repeating something eaten recently.
   - With `Daily totals` ticked, tap any day's totals card to slide up a bottom sheet with **Explain this day (AI)** and **Edit my profile** actions — the AI assesses the day's intake against Australian NHMRC NRVs in 2–3 short paragraphs, personalised by a free-text user profile (e.g. "age 67 male, weight 89kg, dietary goals: low sodium") that persists across launches.
 - Utilities:
   - **Windows/macOS**: `Export db` / `Import db` / `Export csv` move `foods.db` / `EatenDailyAll.csv` through a remembered exchange folder — point it at a locally synced OneDrive folder (e.g. `OneDrive\MyImportant\DS`) to close the loop with the phone.

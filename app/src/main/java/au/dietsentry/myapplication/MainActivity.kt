@@ -480,11 +480,14 @@ The GUI elements on the screen are (starting at the top left hand corner and wor
     - When **checked** only food logs of foods logged during the displayed date are displayed, whether summed or not.
 - A **date dialog** which displays a selected date.
     - When this app is started the default is today's date. It remains persistent while the app stays open.
-- A **scrollable table viewer** which displays records (possibly consolidated by date) from the Eaten table. If a particular logged food is selected (by tapping it) a selection panel appears at the bottom of the screen. It displays the description of the selected food log and its time stamp followed by two buttons below it:
+- A **scrollable table viewer** which displays records (possibly consolidated by date) from the Eaten table. If a particular logged food is selected (by tapping it) a selection panel appears at the bottom of the screen. It displays the description of the selected food log and its time stamp followed by three buttons below it:
     - **Edit**: It enables the amount and time stamp of the logged eaten food to be modified.
         - It opens a dialog box where you can specify the amount eaten as well as the date and time this has occurred (with the default being now).
         - Press the **Confirm** button when you are ready to confirm your changes. This then transfers focus back to the Eaten Table screen where the just modified food log will be visible and selected. The selection panel for this log (with the Edit and Deleted buttons) will close.
         - You can abort this process by tapping anywhere outside the dialog box. This closes it and transfers focus in the same way as described above.
+    - **Copy**: immediately logs a duplicate of the selected food log — same food, amount and nutrients — with the time stamp being **now**.
+        - A quick way to re-log something you ate recently without searching the Foods Table again.
+        - The copy appears at the top of the list (newest first) and the selection panel closes. Use **Edit** on the copy if the amount or time needs adjusting.
     - **Delete**: deletes the selected food log from the Eaten table.
         - It opens a dialog which warns you that you will be deleting the selected food log from the Eaten table.
         - This is irrevocable if you press the **Delete** button.
@@ -771,6 +774,15 @@ The remaining (**Energy** and **Nutrient fields**) are the same as for the corre
                     EatenSelectionPanel(
                         eatenFood = it,
                         onEdit = { showEditDialog = true },
+                        onCopy = {
+                            if (dbHelper.copyEatenFood(it, System.currentTimeMillis())) {
+                                eatenFoods = dbHelper.readEatenFoods()
+                                showPlainToast(context, "Copied with time stamp now")
+                            } else {
+                                showPlainToast(context, "Copy failed")
+                            }
+                            selectedEatenFood = null
+                        },
                         onDelete = { showDeleteEatenDialog = true }
                     )
                 }
@@ -1797,6 +1809,7 @@ private fun NutrientRow(label: String, value: Double) {
 fun EatenSelectionPanel(
     eatenFood: EatenFood,
     onEdit: () -> Unit,
+    onCopy: () -> Unit,
     onDelete: () -> Unit
 ) {
     Card(
@@ -1823,6 +1836,7 @@ fun EatenSelectionPanel(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 Button(onClick = onEdit) { Text("Edit") }
+                Button(onClick = onCopy) { Text("Copy") }
                 Button(onClick = onDelete) { Text("Delete") }
             }
         }

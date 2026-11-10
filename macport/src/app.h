@@ -244,6 +244,7 @@ struct Db {
     bool deleteWeight(int weightId);
     bool logEatenFood(const Food& food, double amount, long long dateTimeMillis);
     bool updateEatenFood(const EatenFood& eatenFood, double newAmount, long long newDateTimeMillis);
+    bool copyEatenFood(const EatenFood& eatenFood, long long dateTimeMillis);
     bool deleteFood(int foodId);
     bool updateFood(const Food& food);
     bool insertFood(const Food& food);

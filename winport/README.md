@@ -49,7 +49,7 @@ needed). Subsequent builds only recompile `src\`.
 |---|---|
 | Foods Table (search, Min/NIP/All, 9-button selection panel) | identical |
 | LOG dialog (amount + date + time pickers) | identical (custom calendar/time pickers) |
-| Eaten Table (Min/NIP/All, Daily totals, Filter by date, edit/delete) | identical |
+| Eaten Table (Min/NIP/All, Daily totals, Filter by date, edit/copy/delete) | identical |
 | Daily-totals action sheet → **Explain this day (AI)** + **Edit my profile** | identical |
 | Editing/Copying Solid & Liquid Food, Add Food (Solid/Liquid/Recipe radios) | identical |
 | Add Food using Json (NIP JSON + Recipe JSON pipelines, auto-pump) | identical |
