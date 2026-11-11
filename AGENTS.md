@@ -23,7 +23,9 @@ the end of your task to catch compile errors.
 - UI screens of interest:
     - `FoodSearchScreen` – shows foods and nutrition info.
     - `EatenLogScreen` (and related classes) – shows eaten items and, optionally,
-      detailed nutrition per record.
+      detailed nutrition per record. Its `EatenSelectionPanel` has three buttons:
+      `Edit`, `Copy` (re-logs the entry stamped now via
+      `DatabaseHelper.copyEatenFood`) and `Delete`.
 - `reference-MAUI/` is the MAUI reference app used to help in UI/behavior parity; treat it as read-only reference.
 
 When adding new screens or functions, follow the existing package structure and

@@ -50,6 +50,10 @@ These conventions are load-bearing throughout the codebase (search, display, rec
 - **Recipe food**: description ends with ` {recipe=<weight>g}`; nutrients per 100 g derived from ingredients. The marker is a promise that matching rows exist in the `Recipe` table (`Recipe.FoodId` = the recipe's FoodId; `FoodId = 0` rows are a recipe under construction, `CopyFg = 1` rows are editing copies) — only the recipe flows (manual Add/Copy Recipe, Recipe JSON) may create it. The plain-food JSON path strips a stray marker (`normalizeNonRecipeDescription`) and the NIP system prompt forbids it, so a NIP reply can never become an ingredient-less phantom recipe.
 - **AI-generated food**: description ends with ` (AI) #` (solid) or ` (AI) mL#` (liquid). The system prompt enforces these suffixes so AI-sourced rows are easy to spot/filter in the Foods Table.
 
+## Eaten Table selection panel
+
+With `Daily totals` unticked, selecting a log entry opens `EatenSelectionPanel` with three buttons: `Edit`, `Copy`, `Delete` (2026-11-11 added `Copy`). `Copy` has no dialog: it calls `DatabaseHelper.copyEatenFood(eatenFood, System.currentTimeMillis())` (desktop: `Db::copyEatenFood` in each port's `db.cpp`, called from the shared `screens_eaten.cpp`), which inserts a new `Eaten` row from the *selected row's own stored values* — `FoodDescription`, `AmountEaten` and the already-scaled nutrient totals — with `DateEaten`/`TimeEaten`/`EatenTs` set to now. It never re-reads the Foods table, so it works for foods since edited or deleted and needs no schema change. Afterwards the list is reloaded, the panel closes and a toast says `Copied with time stamp now` (`Copy failed` on error). The in-app Eaten Table help (the Kotlin raw string in `MainActivity.kt` and the identical `helptexts.cpp` in both ports) describes all three buttons — keep the three in step when the panel changes.
+
 ## Database rules
 
 - **Do NOT change database schema, table names, or column names** unless explicitly asked.
