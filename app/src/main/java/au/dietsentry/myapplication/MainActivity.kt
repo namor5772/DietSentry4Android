@@ -167,7 +167,7 @@ private const val ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
 private const val ANTHROPIC_VERSION = "2023-06-01"
 // Output-token cap for /v1/messages. Includes both extended-thinking tokens
 // and the visible reply, so it has to be generous enough that long thinking
-// + multi-iteration tool loops + a full NIP JSON all fit. Fable 5.1 / Opus 5.5 /
+// + multi-iteration tool loops + a full NIP JSON all fit. Fable 5.2 / Opus 5.5 /
 // Sonnet 5.5 / Haiku 5.5 all allow up to 128K (streaming only). 16384 is the
 // sweet spot for our non-streaming workload — Claude only bills tokens used.
 private const val ANTHROPIC_MAX_TOKENS = 16384
@@ -186,6 +186,7 @@ private const val KEY_AI_USER_PROFILE = "aiUserProfile"
 // Haiku 4.5 is NOT on this list — sending the thinking field with that model yields HTTP 400.
 // Previous-generation entries remain so a previously-saved model selection keeps working.
 private val EXTENDED_THINKING_MODELS = setOf(
+    "claude-fable-5-2",
     "claude-fable-5-1",
     "claude-opus-5-5",
     "claude-sonnet-5-5",
@@ -203,11 +204,12 @@ private val EXTENDED_THINKING_MODELS = setOf(
 //                   only at effort high or below, which the default `medium` satisfies)
 //   BETWEEN_TOOLS — send {type: "between_tools"}   (Sonnet 5.5 only; "disabled" is HTTP 400)
 //   LOW_EFFORT    — thinking cannot be switched off; omit `thinking` and send
-//                   output_config.effort = "low", the lowest setting (Fable 5.1, Opus 5.5)
+//                   output_config.effort = "low", the lowest setting (Fable 5.2 / 5.1, Opus 5.5)
 //   OMIT          — omit `thinking`; the model does not think unless asked (4.x, Haiku 4.5)
 private enum class ThinkingOff { DISABLED, BETWEEN_TOOLS, LOW_EFFORT, OMIT }
 
 private val THINKING_OFF_MODE = mapOf(
+    "claude-fable-5-2" to ThinkingOff.LOW_EFFORT,
     "claude-fable-5-1" to ThinkingOff.LOW_EFFORT,
     "claude-opus-5-5" to ThinkingOff.LOW_EFFORT,
     "claude-sonnet-5-5" to ThinkingOff.BETWEEN_TOOLS,
@@ -220,7 +222,7 @@ private fun thinkingOffMode(model: String): ThinkingOff =
     THINKING_OFF_MODE[model] ?: ThinkingOff.OMIT
 private const val WEB_SEARCH_COST_PER_REQUEST = 0.01
 private const val CACHE_WRITE_MULTIPLIER = 1.25
-// Default cache-read rate as a fraction of the input rate. Fable 5.1 (0.025) and
+// Default cache-read rate as a fraction of the input rate. Fable 5.2 / 5.1 (0.025) and
 // Opus 5.5 (0.05) read cheaper — see AiPricing.cacheReadMultiplier.
 private const val CACHE_READ_MULTIPLIER = 0.1
 private const val LOOKUP_FOOD_TOOL_NAME = "lookup_food"
@@ -236,7 +238,7 @@ private data class AiPricing(
 )
 
 private val ANTHROPIC_PRICING = mapOf(
-    "claude-fable-5-1" to AiPricing(10.0, 50.0, cacheReadMultiplier = 0.025),
+    "claude-fable-5-2" to AiPricing(8.0, 40.0, cacheReadMultiplier = 0.025),
     "claude-opus-5-5" to AiPricing(4.0, 20.0, cacheReadMultiplier = 0.05),
     "claude-sonnet-5-5" to AiPricing(2.0, 10.0),
     // Haiku 5.5 has a second rate card ($0.50 / $2.50) for prompts over 100K tokens.
@@ -244,6 +246,7 @@ private val ANTHROPIC_PRICING = mapOf(
     // far below that, so the base card is used.
     "claude-haiku-5-5" to AiPricing(0.10, 0.50),
     // Previous generations — kept so previously-saved selections still get cost estimates.
+    "claude-fable-5-1" to AiPricing(10.0, 50.0, cacheReadMultiplier = 0.025),
     "claude-opus-5" to AiPricing(5.0, 25.0),
     "claude-sonnet-5" to AiPricing(2.0, 10.0),
     "claude-haiku-4-5-20251001" to AiPricing(1.0, 5.0),
@@ -4434,7 +4437,7 @@ private fun AiSettingsDialog(
     var extendedThinking by rememberSaveable { mutableStateOf(initialExtendedThinking) }
     var keyVisible by rememberSaveable { mutableStateOf(false) }
     val knownModels = listOf(
-        "claude-fable-5-1" to "Fable 5.1 — most capable",
+        "claude-fable-5-2" to "Fable 5.2 — most capable",
         "claude-opus-5-5" to "Opus 5.5 — highest quality",
         "claude-sonnet-5-5" to "Sonnet 5.5 — balanced (default)",
         "claude-haiku-5-5" to "Haiku 5.5 — fastest / cheapest"
@@ -4644,11 +4647,11 @@ fun AddFoodByAiScreen(navController: NavController) {
   - **NIP mode ON, no "recipe":** the bundled NIP system prompt (`NIPsysprompt.txt`) is sent as system context. Claude calls a `lookup_food` tool that queries the live Foods table SQLite database for nutrient values on demand (no big knowledge-base attachment). Every reply is a Diet Sentry compatible JSON object inside a ```json``` code block and is **auto-pumped into the Json screen** so you can hit Confirm to add the food.
   - **NIP mode ON, "recipe" in message:** Claude switches to the recipe prompt (`RECIPEsysprompt.txt`). The same `lookup_food` tool runs in *recipe mode* — pre-filtering out liquids and AI/user-added records (FoodDescriptions ending in `mL`, `mL#`, or `#`) so only solid, non-user-added foods can be picked as ingredients. The reply is a recipe JSON (`type: "recipe"`, `ingredients[]`) and auto-pumps into the Json screen too — Confirm there creates the recipe (a Foods row plus linked Recipe rows), then lands on the Foods Table with the new recipe highlighted.
   - **NIP mode OFF:** Claude is a general-purpose assistant introduced as **"Davey Diet"** by the bundled `GenericSysprompt.txt`. The word "recipe" in your message has no special effect (the recipe workflow is gated behind NIP mode). Replies stay in this chat; nothing is auto-pumped.
-- **Setup:** Tap the **gear** icon, paste your Anthropic API key (from `console.anthropic.com`), pick a model (Fable 5.1 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5), choose your toggles, and **Save**. The key is stored only on this device. All five settings (key, model, Web search, NIP mode, Extended thinking) persist across launches.
+- **Setup:** Tap the **gear** icon, paste your Anthropic API key (from `console.anthropic.com`), pick a model (Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5), choose your toggles, and **Save**. The key is stored only on this device. All five settings (key, model, Web search, NIP mode, Extended thinking) persist across launches.
 - **Asking:** Type a food description (e.g. "Mainland Lite cheddar 250 g block") and tap **Send** (➤). In NIP mode Claude follows FSANZ Standard 1.2.8 / Schedules 11–12 rounding and returns per-100 g (solid) or per-100 mL (liquid) values. AI-sourced rows are tagged in the FoodDescription: `(AI) #` (solid), `(AI) mL#` (liquid), or ` (AI) {recipe=Xg}` (recipe). The `(AI)` substring makes AI-sourced rows easy to filter on in the Foods Table. Claude is also instructed to format the descriptive part as `Category1, Category2, Category3, OtherDescription - Brand, Company` (e.g. "Cheese, cheddar, lite, block - Mainland") for consistent sorting and searching — you can hand-edit this in the Json screen before Confirm if you want a different shape.
 - **Attaching images:** Tap **+** at the left of the input to attach photos of food labels or on-pack NIPs. The picker is multi-select — long-press, then **Done**. Large photos are downsized before sending.
 - **Web search** (toggle in settings): Claude looks up the manufacturer or retailer's official product page first and copies on-pack values verbatim. AFCD/NUTTAB and the `lookup_food` tool are used as fallbacks. ~\$0.01 per search, capped at $WEB_SEARCH_MAX_USES per turn.
-- **Extended thinking** (toggle in settings): lets Claude reason adaptively before replying, on all four models. What *off* means depends on the model: no thinking on Haiku 5.5, only brief between-tool notes on Sonnet 5.5, and the lowest effort setting on Fable 5.1 / Opus 5.5 (those two can't switch thinking off entirely).
+- **Extended thinking** (toggle in settings): lets Claude reason adaptively before replying, on all four models. What *off* means depends on the model: no thinking on Haiku 5.5, only brief between-tool notes on Sonnet 5.5, and the lowest effort setting on Fable 5.2 / Opus 5.5 (those two can't switch thinking off entirely).
 - **Live tool-call indicator:** while a query is processing, the loading row stacks lines like "Looking up '<query>' in the Foods table…" (each `lookup_food` call) and "Searched the web: '<query>'" (each web search) so you can see what Claude is doing.
 - **Markdown rendering** in chat: assistant replies are rendered through the same commonmark pipeline as the in-app help — so headers, bullets, bold text, and `code blocks` look the way Claude intended. The **Copy** button still copies the raw markdown source, which is convenient if you want to paste it elsewhere.
 - **Cost transparency:** the small status row at the top of this screen shows the cumulative session cost (e.g. "Session cost: \$0.0143 (3 turns)"). Per-call cost is also appended to each reply's JSON `notes` field, so it rides through to the Foods table when you Confirm.

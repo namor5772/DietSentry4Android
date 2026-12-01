@@ -494,7 +494,7 @@ struct AddFoodByAiScreen : Screen {
             ImGui::PopFont();
             struct ModelOpt { const char* id; const char* label; };
             static const ModelOpt knownModels[] = {
-                {"claude-fable-5-1", u8"Fable 5.1 — most capable"},
+                {"claude-fable-5-2", u8"Fable 5.2 — most capable"},
                 {"claude-opus-5-5", u8"Opus 5.5 — highest quality"},
                 {"claude-sonnet-5-5", u8"Sonnet 5.5 — balanced (default)"},
                 {"claude-haiku-5-5", u8"Haiku 5.5 — fastest / cheapest"},

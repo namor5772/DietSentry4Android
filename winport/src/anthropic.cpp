@@ -15,7 +15,7 @@ using json = nlohmann::ordered_json;
 struct AiPricing { double inputPerMillion; double outputPerMillion; double cacheReadMultiplier; };
 
 static const std::pair<const char*, AiPricing> ANTHROPIC_PRICING[] = {
-    {"claude-fable-5-1", {10.0, 50.0, 0.025}},
+    {"claude-fable-5-2", {8.0, 40.0, 0.025}},
     {"claude-opus-5-5", {4.0, 20.0, 0.05}},
     {"claude-sonnet-5-5", {2.0, 10.0, CACHE_READ_MULTIPLIER}},
     // Haiku 5.5 has a second rate card ($0.50 / $2.50) for prompts over 100K tokens.
@@ -23,6 +23,7 @@ static const std::pair<const char*, AiPricing> ANTHROPIC_PRICING[] = {
     // far below that, so the base card is used.
     {"claude-haiku-5-5", {0.10, 0.50, CACHE_READ_MULTIPLIER}},
     // Previous generations — kept so previously-saved selections still get cost estimates.
+    {"claude-fable-5-1", {10.0, 50.0, 0.025}},
     {"claude-opus-5", {5.0, 25.0, CACHE_READ_MULTIPLIER}},
     {"claude-sonnet-5", {2.0, 10.0, CACHE_READ_MULTIPLIER}},
     {"claude-haiku-4-5-20251001", {1.0, 5.0, CACHE_READ_MULTIPLIER}},
@@ -34,7 +35,8 @@ static const std::pair<const char*, AiPricing> ANTHROPIC_PRICING[] = {
 // Haiku 4.5 is NOT on this list — sending the thinking field with that model yields HTTP 400.
 // Previous-generation entries remain so a previously-saved model selection keeps working.
 bool modelSupportsThinking(const std::string& model) {
-    return model == "claude-fable-5-1" || model == "claude-opus-5-5" ||
+    return model == "claude-fable-5-2" || model == "claude-fable-5-1" ||
+           model == "claude-opus-5-5" ||
            model == "claude-sonnet-5-5" || model == "claude-haiku-5-5" ||
            model == "claude-opus-5" || model == "claude-sonnet-5" ||
            model == "claude-opus-4-7" || model == "claude-sonnet-4-6";
@@ -47,10 +49,11 @@ bool modelSupportsThinking(const std::string& model) {
 //                  only at effort high or below, which the default `medium` satisfies)
 //   BetweenTools — send {type: "between_tools"}   (Sonnet 5.5 only; "disabled" is HTTP 400)
 //   LowEffort    — thinking cannot be switched off; omit `thinking` and send
-//                  output_config.effort = "low", the lowest setting (Fable 5.1, Opus 5.5)
+//                  output_config.effort = "low", the lowest setting (Fable 5.2 / 5.1, Opus 5.5)
 //   Omit         — omit `thinking`; the model does not think unless asked (4.x, Haiku 4.5)
 ThinkingOff thinkingOffMode(const std::string& model) {
-    if (model == "claude-fable-5-1" || model == "claude-opus-5-5") return ThinkingOff::LowEffort;
+    if (model == "claude-fable-5-2" || model == "claude-fable-5-1" || model == "claude-opus-5-5")
+        return ThinkingOff::LowEffort;
     if (model == "claude-sonnet-5-5") return ThinkingOff::BetweenTools;
     if (model == "claude-haiku-5-5" || model == "claude-opus-5" || model == "claude-sonnet-5")
         return ThinkingOff::Disabled;
